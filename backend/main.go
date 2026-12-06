@@ -280,12 +280,16 @@ func connectWithGuard(reason string) {
 			fmt.Println("⏸ not reconnecting: state " + connState)
 			return
 		}
+		if leerlaufOhneKopplung() {
+			return
+		}
 		if client == nil {
 			// Kann beim Start passieren (Netzsignal vor der Initialisierung)
 			fmt.Println("⏸ not connecting: client not initialised yet")
 			return
 		}
 		lastConnectAttempt = time.Now()
+		ensureCurrentVersion(false)
 		fmt.Printf("🔌 connecting (%s)\n", reason)
 		// Schon verbunden? Dann ist hier nichts zu tun. whatsmeow liefert
 		// in dem Fall einen Fehler, und den als Fehlschlag zu werten hat
@@ -1206,6 +1210,9 @@ func loadContacts() {
 	if client.Store.ID == nil {
 		return
 	}
+	if !storeBereit() {
+		return
+	}
 	contactsMutex.Lock()
 	allContacts, _ := client.Store.Contacts.GetAllContacts(ctx)
 	for jid, info := range allContacts {
@@ -1265,7 +1272,7 @@ var lidCacheMutex sync.RWMutex
 // beiden Seiten dieselbe. Auf einem Geraet gemessen: 658 Kontakte sahen wie
 // Nummern aus, aber nur 4 von 41 Chats -- kein einziger Treffer.
 func telefonnummerFuerLID(user string) string {
-	if client == nil || user == "" {
+	if !storeBereit() || user == "" {
 		return ""
 	}
 	lidCacheMutex.RLock()
@@ -1672,7 +1679,7 @@ func resolvePN(jid types.JID, alt types.JID) types.JID {
 	if !alt.IsEmpty() && alt.Server == types.DefaultUserServer {
 		return alt.ToNonAD()
 	}
-	if client != nil {
+	if storeBereit() {
 		if pn, err := client.Store.LIDs.GetPNForLID(context.Background(), jid); err == nil && !pn.IsEmpty() {
 			return pn.ToNonAD()
 		}
@@ -2675,6 +2682,8 @@ func eventHandler(evt interface{}) {
 		connState = "connected"
 		lastError = ""
 		pairCode = ""
+		pairRequested = false
+		abmeldungVergessen()
 		fmt.Println("✅ Paired!")
 
 	case *events.LoggedOut:
@@ -2682,7 +2691,9 @@ func eventHandler(evt interface{}) {
 		connState = "logged_out"
 		lastError = "Logged out by server"
 		pairCode = ""
+		pairRequested = false
 		fmt.Println("❌ Logged out by server")
+		abmeldungMerken(fmt.Sprintf("Verbindungsfehler: %v", v.Reason))
 
 	case *events.Disconnected:
 		isConnected = false
@@ -2729,6 +2740,12 @@ func eventHandler(evt interface{}) {
 		connState = "error"
 		lastError = "Client outdated - app update required"
 		fmt.Println("❌ Client outdated")
+		// 405: the announced WhatsApp Web version is too old; fetch the
+		// current one and try again once if it is newer
+		if ensureCurrentVersion(true) {
+			connState = "reconnecting"
+			connectWithGuard("client-outdated")
+		}
 
 	case *events.StreamReplaced:
 		isConnected = false
@@ -3497,12 +3514,14 @@ func main() {
 		}
 	}
 
-	if client.Store.ID == nil {
+	connState = startZustand(client.Store.ID != nil)
+	switch connState {
+	case "logged_out":
+		fmt.Println("📱 Logged out earlier - request a pairing code to link again")
+	case "waiting_for_pair":
 		fmt.Println("📱 No device ID - need to pair")
-		connState = "waiting_for_pair"
-	} else {
+	default:
 		fmt.Println("📱 Device ID found, connecting...")
-		connState = "connecting"
 	}
 	connectWithGuard("startup")
 	go watchNetwork()
@@ -3518,7 +3537,11 @@ func main() {
 			http.Error(w, "phone required", 400)
 			return
 		}
-		for i := 0; i < 30; i++ {
+		if err := kopplungVorbereiten(); err != nil {
+			http.Error(w, "fresh device failed: "+err.Error(), 500)
+			return
+		}
+		for i := 0; i < 40; i++ {
 			if client.IsConnected() {
 				break
 			}
@@ -4843,7 +4866,7 @@ func main() {
 		if action == "unblock" {
 			act = events.BlocklistChangeActionUnblock
 		}
-		if _, err := client.UpdateBlocklist(ctx, types.NewJID(jidStr, types.DefaultUserServer), act); err != nil {
+		if _, err := client.UpdateBlocklist(ctx, types.NewJID(jidStr, types.DefaultUserServer), act, ""); err != nil {
 			http.Error(w, err.Error(), 500)
 			return
 		}
@@ -6077,7 +6100,7 @@ func annotateSenders(in []Message) []Message {
 		if out[i].FromMe || out[i].Sender == "" || out[i].SenderIsLid {
 			continue
 		}
-		if client != nil {
+		if storeBereit() {
 			lid := types.JID{User: out[i].Sender, Server: types.HiddenUserServer}
 			if pn, err := client.Store.LIDs.GetPNForLID(context.Background(), lid); err == nil && !pn.IsEmpty() {
 				out[i].Sender = pn.ToNonAD().User
