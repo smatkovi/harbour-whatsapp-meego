@@ -8,7 +8,7 @@
 # Drei Dinge, die man sich hier erarbeiten muss:
 #
 # 1) Zwei Konten, weil zwei Systeme beteiligt sind:
-#      pybridge/whatsapp -- traegt Nachrichten in die Nachrichten-App
+#      bruecke/whatsapp -- traegt Nachrichten in die Nachrichten-App
 #      sofiasip/sip      -- laesst Anrufe im gewohnten Anruf-Bildschirm
 #                           klingeln, ueber die Bruecke auf 127.0.0.1
 #    Das SIP-Konto braucht eine Adresse, die wie eine Mailadresse aussieht:
@@ -156,16 +156,20 @@ except Exception:
 case "$BEFEHL" in
 add)
     # --- Nachrichten: Telepathy-Konto ----------------------------------
-    KONTO=$(konto_suchen pybridge/whatsapp/)
+    # Die Bruecke, nicht mehr pybridge: dasselbe sagt die Dienstvorlage
+    # whatsapp.service, und beide muessen zusammenpassen. Ein schon
+    # bestehendes pybridge-Konto wird nicht angetastet, aber auch nicht
+    # mehr angelegt -- pybridge meldet seine Kanaele unter seinem fest
+    # eingebauten "pybridge/whatsapp/WhatsApp0" an, und wer darin
+    # antwortet, schreibt an ein Konto, das es nicht gibt.
+    KONTO=$(konto_suchen bruecke/whatsapp/)
     if [ -n "$KONTO" ]; then
         echo "whatsapp-setup: Nachrichtenkonto besteht schon ($KONTO)"
     else
-        # Der Parameter "account" bestimmt den Pfad: WhatsApp ->
-        # pybridge/whatsapp/WhatsApp0. Darauf faellt der Verbindungsmanager
-        # zurueck, wenn die Abfrage beim Kontoverwalter scheitert -- die
-        # beiden muessen zusammenpassen.
-        mc-tool add pybridge/whatsapp WhatsApp string:account=WhatsApp >/dev/null 2>&1 || true
-        KONTO=$(konto_suchen pybridge/whatsapp/)
+        # Der Parameter "account" bestimmt den Pfad: whatsapp ->
+        # bruecke/whatsapp/whatsapp0.
+        mc-tool add bruecke/whatsapp WhatsApp string:account=whatsapp >/dev/null 2>&1 || true
+        KONTO=$(konto_suchen bruecke/whatsapp/)
     fi
     if [ -n "$KONTO" ]; then
         mc-tool display "$KONTO" WhatsApp            >/dev/null 2>&1 || true

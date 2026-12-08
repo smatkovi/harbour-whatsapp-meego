@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="UTF-8" ?>
+<!-- Diese Vorlage, nicht "manager=" im Keyfile des Kontos, entscheidet,
+     welcher Verbindungsmanager das WhatsApp-Konto bedient: Mission
+     Control zieht sie ueber das "Service=whatsapp" des Kontos und sie
+     schlaegt den Eintrag im Keyfile. Stand hier "pybridge", forderte MC
+     die Verbindung dort an -- auch bei einem Konto, das
+     bruecke/whatsapp/whatsapp0 heisst. pybridge meldet seine Kanaele
+     dann unter seinem fest eingebauten Konto
+     "pybridge/whatsapp/WhatsApp0" an, und das gibt es nicht mehr:
+     empfangen ging, antworten nicht. Seit 08.12.2026 also "bruecke". -->
 <service id="whatsapp">
   <type>IM</type>
   <provider>whatsapp</provider>
@@ -6,7 +15,7 @@
   <icon>icon-m-service-whatsapp</icon>
 
   <template>
-    <setting name="manager">pybridge</setting>
+    <setting name="manager">bruecke</setting>
     <setting name="protocol">whatsapp</setting>
 
     <group name="icons">
